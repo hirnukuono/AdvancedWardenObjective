@@ -21,11 +21,13 @@ internal sealed class SetTerminalPassword : BaseEvent
                 case WEE_SetTerminalPassword.PasswordEventType.Add:
                     var password = ePassword.Password;
 
+                    ePassword.PasswordLength = ePassword.ComplexPasswordLength; //This is for futureproofing
+                    
                     if (ePassword.MakePasswordRandom)
                     {
                         //Untested if it syncs with clients but should be fine (I hope)
                         uint seed = EntryPoint.SessionRand.Next();
-                        if (ePassword.UseComplexPassword)
+                        if (ePassword.PasswordLength > 0)
                         {
                             password = SerialGenerator.GenerateComplexPassword(seed, ePassword.PasswordLength);
                         }
@@ -47,7 +49,7 @@ internal sealed class SetTerminalPassword : BaseEvent
                         int splitPartLength = password.Length / ePassword.ReferenceValueID.Values.Count;
 
                         //Remind me to never touch for loops again I fucking hate this
-                        for (int i = 0; i < splitPartLength * ePassword.ReferenceValueID.Values.Count; i += splitPartLength)
+                        for (int i = 0; i < password.Length; i += splitPartLength)
                         {
                             string passwordPart = password.Substring(i, splitPartLength);
                             //Logger.Debug($"Separating password into parts current part: {passwordPart}");
@@ -69,6 +71,7 @@ internal sealed class SetTerminalPassword : BaseEvent
                     }
 
                     int count = 0;
+                    
                     foreach (var refValue in ePassword.ReferenceValueID)
                     {
                         if (refValue == 0)
@@ -77,8 +80,7 @@ internal sealed class SetTerminalPassword : BaseEvent
                         }
                         else if (ePassword.UseReferenceValueAsPassword)
                         {
-                            password = "";
-                            Logger.Debug($"Setting terminal password from RefernceValue {refValue} Current Password: {password}");
+                            Logger.Debug($"Setting terminal password from ReferenceValue {refValue} Current Password: {password}");
                             password += AWO_ReferenceValues.GetStringReference(refValue);
                         }
                         else if (passwordParts.Count > 1)
@@ -87,7 +89,7 @@ internal sealed class SetTerminalPassword : BaseEvent
                         }
                         else
                         {
-                            Logger.Debug("Password couldn't be split so will be set as one password");
+                            Logger.Debug("Password wasn't be split so will be set as one password");
                             AWO_ReferenceValues.SetStringReference(refValue, password);
                         }
                         count++;

@@ -1,4 +1,5 @@
-﻿using LevelGeneration;
+﻿using AWO.Sessions;
+using LevelGeneration;
 using SNetwork;
 
 namespace AWO.Modules.WEE.Events;
@@ -19,6 +20,81 @@ internal sealed class SetTerminalPassword : BaseEvent
             {
                 case WEE_SetTerminalPassword.PasswordEventType.Add:
                     var password = ePassword.Password;
+
+                    ePassword.PasswordLength = ePassword.ComplexPasswordLength; //This is for futureproofing
+                    
+                    if (ePassword.MakePasswordRandom)
+                    {
+                        //Untested if it syncs with clients but should be fine (I hope)
+                        uint seed = EntryPoint.SessionRand.Next();
+                        if (ePassword.PasswordLength > 0)
+                        {
+                            password = SerialGenerator.GenerateComplexPassword(seed, ePassword.PasswordLength);
+                        }
+                        else
+                        {
+                            //I don't know if this works with brandons LongerCodes mod
+                            password = SerialGenerator.GetCodeWord();
+                        }
+                        Logger.Debug($"Generated random password: {password}");
+                    }
+
+                    List<string> passwordParts = new();
+
+                    if (ePassword.ReferenceValueID.Values.Count > 1 && password.Length % ePassword.ReferenceValueID.Values.Count == 0)
+                    {
+                        //I am not good at keeping track of all of this bullshit
+                        char[] activeSplitPassword = new string('-', password.Length).ToCharArray();
+                         
+                        int splitPartLength = password.Length / ePassword.ReferenceValueID.Values.Count;
+
+                        //Remind me to never touch for loops again I fucking hate this
+                        for (int i = 0; i < password.Length; i += splitPartLength)
+                        {
+                            string passwordPart = password.Substring(i, splitPartLength);
+                            //Logger.Debug($"Separating password into parts current part: {passwordPart}");
+                            
+                            for (int i2 = 0; i2 < passwordPart.Length; i2++)
+                            {
+                                activeSplitPassword[i + i2] = passwordPart[i2];
+                            }
+                            
+                            //Logger.Debug($"Split password current split password: {new string (activeSplitPassword)}");
+                            passwordParts.Add(new string(activeSplitPassword));
+                            activeSplitPassword = new string('-', password.Length).ToCharArray();
+                        }
+
+                        foreach (string passwordPart in passwordParts)
+                        {
+                            Logger.Debug($"Got password part: {passwordPart}");
+                        }
+                    }
+
+                    int count = 0;
+                    
+                    foreach (var refValue in ePassword.ReferenceValueID)
+                    {
+                        if (refValue == 0)
+                        {
+                            Logger.Debug("RefValue was 0 so it will be ignored");
+                        }
+                        else if (ePassword.UseReferenceValueAsPassword)
+                        {
+                            Logger.Debug($"Setting terminal password from ReferenceValue {refValue} Current Password: {password}");
+                            password += AWO_ReferenceValues.GetStringReference(refValue);
+                        }
+                        else if (passwordParts.Count > 1)
+                        {
+                            AWO_ReferenceValues.SetStringReference(refValue, passwordParts[count]);
+                        }
+                        else
+                        {
+                            Logger.Debug("Password wasn't be split so will be set as one password");
+                            AWO_ReferenceValues.SetStringReference(refValue, password);
+                        }
+                        count++;
+                    }
+                    
                     if (password.Length > 25)
                     {
                         LogWarning($"Password {password} exceeds 25 character limit, trimming to fit!");
@@ -38,7 +114,7 @@ internal sealed class SetTerminalPassword : BaseEvent
                         return;
                     }
 
-                    term.LockWithPassword(password);
+                    term.LockWithPassword(password, ePassword.LockedHelpText);
                     // If term has been unlocked previously, input is no longer allowed
                     if (term.CurrentStateName != TERM_State.EnterPassword)
                         term.GetState((int)TERM_State.EnterPassword).Cast<LG_TERM_EnterPassword>().EnableInput();
